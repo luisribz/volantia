@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <!-- Second lock after escaping: only this page's own scripts run, and it can only talk to GitHub (sync),
      flagcdn (flags) and jsdelivr (map fallback). The hashes are written by `node tests/csp.js`. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-52P08U19ztR518bi8CmhgkwW1oLGSCI++rZgVxhYpWs=' 'sha256-75LDCo4p1IeziID9zJnGYRMJ6+z31Lp/m17ercwExrk=' 'sha256-wgqDRg/ZvRfLZRauRvBRXB6bzNZm9zlAEBLbNNvIkpo='; style-src 'unsafe-inline'; img-src 'self' data: blob: https://flagcdn.com; connect-src 'self' https://api.github.com https://gist.githubusercontent.com https://cdn.jsdelivr.net; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-52P08U19ztR518bi8CmhgkwW1oLGSCI++rZgVxhYpWs=' 'sha256-nEfk4Xntb7ciPDk/fSoUkhEIDQ1LlMvdZGeE2f7Wu4c=' 'sha256-RMoSCS3Gggc6CczjjOWRHwvjoyEJ0rh21XS4r12lxTo='; style-src 'unsafe-inline'; img-src 'self' data: blob: https://flagcdn.com; connect-src 'self' https://api.github.com https://gist.githubusercontent.com https://cdn.jsdelivr.net; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Volantia</title>
 <meta name="description" content="Volantia — your travels and flights, in one place.">
@@ -431,6 +431,7 @@ small{font-size:var(--fs-1)}
 .homegrid{display:flex;flex-direction:column}
 .homeside{display:contents}
 .homegrid>.mapcard{order:2} .homeside>#dashKpis{order:1} .homeside>.upcard{order:3}
+.upcard .u-one{display:none}
 .hchip.btnchip{border:0;color:inherit;cursor:pointer;background:rgba(255,255,255,.26)}
 .hchip.btnchip:hover{background:rgba(255,255,255,.36)}
 /* Cloud sync setup: three steps */
@@ -447,6 +448,19 @@ small{font-size:var(--fs-1)}
   .homegrid>.mapcard,.homeside>#dashKpis,.homeside>.upcard{order:0}
   .homeside .kpis.k3{grid-template-columns:1fr 1fr}
   .homeside .kpis.k3>:nth-child(3){grid-column:1/-1}
+  /* One flight ahead: the KPI and the list would show the same flight side by side. */
+  .homeside.onefut .kpis.k3>.nextkpi{display:none}
+  .homeside.onefut .upcard .u-many{display:none}
+  .homeside.onefut .upcard .u-one{display:inline}
+  /* The single card reaches the foot of the map and stacks the flight, so nothing is cut off. */
+  .homeside.onefut{display:flex;flex-direction:column;align-self:stretch}
+  .homeside.onefut .upcard{flex:1;display:flex;flex-direction:column}
+  .homeside.onefut #dashUpcoming{flex:1;display:flex;flex-direction:column;justify-content:center}
+  .homeside.onefut .frow{flex-wrap:wrap;justify-content:space-between;row-gap:14px}
+  .homeside.onefut .frow .grow{order:-1;flex-basis:100%}
+  .homeside.onefut .froute{font-size:var(--fs-4)}
+  .homeside.onefut .frow small{white-space:normal}
+  .homeside.onefut .badge.future{display:none}
   /* Trips: two columns inside each year, so the width is used. One column while reordering. */
   .tgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}
   .tgrid.single{grid-template-columns:1fr}
@@ -524,7 +538,7 @@ small{font-size:var(--fs-1)}
         <span><i class="lg-want"></i>Wishlist</span></div></div>
     <div class="homeside">
       <div class="kpis k3" id="dashKpis"></div>
-      <div class="card upcard"><h2>Upcoming flights</h2><p class="sub2">Booked and future-dated flights</p><div id="dashUpcoming"></div></div>
+      <div class="card upcard"><h2><span class="u-many">Upcoming flights</span><span class="u-one">Next flight</span></h2><p class="sub2"><span class="u-many">Booked and future-dated flights</span><span class="u-one" id="dashNextIn"></span></p><div id="dashUpcoming"></div></div>
     </div>
   </div>
   <div class="grid2">
@@ -658,7 +672,7 @@ small{font-size:var(--fs-1)}
    A rule is written here ONCE. The UI below only calls it.
    ========================================================================== */
 "use strict";
-const APP_VERSION = "1.11.4";
+const APP_VERSION = "1.11.5";
 const KEY = "volantia_v1";
 
 /* ---------- dates ---------- */
@@ -2178,14 +2192,17 @@ function renderDash(){
       <button class="btn" data-act="tab" data-v="data">${ic("ul")}Go to Import</button></div>`;
   const next = st.fut[0];
   const days = next ? daysUntil(next.date, today) : null;
+  const inDays = days === 0 ? "today" : days === 1 ? "tomorrow" : "in " + days + " days";
   $("#dashKpis").innerHTML = hasData ? `
     <div class="kpi green" ${act("clist", {list:"lived"})}><span class="lbl"><i>${ic("home")}</i>Lived in</span><b>${c.lived}</b>
       <div class="sub">${esc(g.lived.map(x => x.name).join(", ")) || "—"}</div></div>
     <div class="kpi violet" ${act("clist", {list:"want"})}><span class="lbl"><i>${ic("pin")}</i>Wishlist</span><b>${c.want}</b>
       <div class="sub">countries to go</div></div>
-    <div class="kpi amber" ${next ? act("flight", {k:KEYS.flights(next)}) : ""}><span class="lbl"><i>${ic("plane")}</i>Next flight</span>
+    <div class="kpi amber nextkpi" ${next ? act("flight", {k:KEYS.flights(next)}) : ""}><span class="lbl"><i>${ic("plane")}</i>Next flight</span>
       <b>${next ? esc(apCode(next.from)) + " → " + esc(apCode(next.to)) : "—"}</b>
-      <div class="sub">${next ? esc(fmtDate(next.date)) + " · " + (days === 0 ? "today" : days === 1 ? "tomorrow" : "in " + days + " days") : "nothing booked"}</div></div>` : "";
+      <div class="sub">${next ? esc(fmtDate(next.date)) + " · " + inDays : "nothing booked"}</div></div>` : "";
+  $(".homeside").classList.toggle("onefut", st.fut.length === 1);
+  $("#dashNextIn").textContent = next ? inDays.charAt(0).toUpperCase() + inDays.slice(1) : "";
 
   const cs = continentStats(S);
   $("#dashContinents").innerHTML = Object.entries(CONT_TOTALS).map(([k, total]) =>
