@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <!-- Second lock after escaping: only this page's own scripts run, and it can only talk to GitHub (sync),
      flagcdn (flags) and jsdelivr (map fallback). The hashes are written by `node tests/csp.js`. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-52P08U19ztR518bi8CmhgkwW1oLGSCI++rZgVxhYpWs=' 'sha256-nEfk4Xntb7ciPDk/fSoUkhEIDQ1LlMvdZGeE2f7Wu4c=' 'sha256-RMoSCS3Gggc6CczjjOWRHwvjoyEJ0rh21XS4r12lxTo='; style-src 'unsafe-inline'; img-src 'self' data: blob: https://flagcdn.com; connect-src 'self' https://api.github.com https://gist.githubusercontent.com https://cdn.jsdelivr.net; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-52P08U19ztR518bi8CmhgkwW1oLGSCI++rZgVxhYpWs=' 'sha256-0uXgoBfcxh5UAaEeUbavbnn2LNVpwY7T9J4sKVbgYIo=' 'sha256-MzXo8K9l0plBVhdewxsbHrIBVdaoWbRZLqvPaIgw8zo='; style-src 'unsafe-inline'; img-src 'self' data: blob: https://flagcdn.com; connect-src 'self' https://api.github.com https://gist.githubusercontent.com https://cdn.jsdelivr.net; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Volantia</title>
 <meta name="description" content="Volantia — your travels and flights, in one place.">
@@ -672,7 +672,7 @@ small{font-size:var(--fs-1)}
    A rule is written here ONCE. The UI below only calls it.
    ========================================================================== */
 "use strict";
-const APP_VERSION = "1.11.5";
+const APP_VERSION = "1.12.0";
 const KEY = "volantia_v1";
 
 /* ---------- dates ---------- */
@@ -1586,8 +1586,21 @@ function tripFlights(st, t){
 function heroMode(s, today){
   const next = s.fut[0];
   if(next){ const d = daysUntil(next.date, today); if(d >= 0 && d <= 14) return "next"; }
-  if(today.slice(5, 7) === "12" && s.years[today.slice(0, 4)]) return "year";
+  if(s.years[reviewYear(today)]) return "year";
   return "world";
+}
+// The year under review: this one in December, the one that just ended in January, none the rest of the time.
+function reviewYear(today){
+  const y = +today.slice(0, 4), m = today.slice(5, 7);
+  return m === "12" ? String(y) : m === "01" ? String(y - 1) : "";
+}
+// One year in numbers, flown flights only. The year sheet and its image both read this, so they always agree.
+function yearReview(st, y, today){
+  const past = st.flights.filter(f => f.date.startsWith(y) && f.date <= today), places = new Set();
+  past.forEach(f => [f.from, f.to].forEach(a => { const x = airportOf(st, apId(a)); if(x) places.add(x.country); }));
+  const longest = past.reduce((a, f) => (f.distanceKm || 0) > (a ? a.distanceKm : 0) ? f : a, null);
+  return {flights:past.length, km:past.reduce((t, f) => t + (f.distanceKm || 0), 0), countries:places.size,
+          trips:st.trips.filter(t => (t.start || "").startsWith(y) && t.start <= today).length, longest};
 }
 
 function stats(st, today){
@@ -2158,15 +2171,16 @@ function renderHeader(){
 function renderDash(){
   const today = todayISO(), st = stats(S, today), g = countryGroups(S), c = counts(S, today);
   const hasData = S.countries.length || S.flights.length;
+  const mode = heroMode(st, today), yr = reviewYear(today);
   const chips = `<div class="h-chips">
         <span class="hchip">${ic("bag")}${plural(c.trips, "trip")}</span>
         <span class="hchip">${ic("plane")}${plural(c.flown, "flight")}</span>
         <span class="hchip">${ic("ruler")}${fmt(st.km)} km</span>
         <span class="hchip">${ic("globe")}${(st.km / 40075).toFixed(1)}× around Earth</span>
-        <button type="button" class="hchip btnchip" data-act="share" aria-label="Share these numbers as an image">${ic("ul")}Share</button></div>`;
+        <button type="button" class="hchip btnchip" data-act="share" data-yr="${mode === "year" ? yr : ""}" aria-label="Share these numbers as an image">${ic("ul")}Share${mode === "year" ? " " + yr : ""}</button></div>`;
   // The hero follows the moment: the next flight in the two weeks before it,
-  // the year in review in December, the world total the rest of the time.
-  const mode = heroMode(st, today), nx = st.fut[0], yr = today.slice(0, 4);
+  // the year in review in December and January, the world total the rest of the time.
+  const nx = st.fut[0];
   let hero;
   if(mode === "next"){
     const dd = daysUntil(nx.date, today), B = AP(apId(nx.to));
@@ -2175,12 +2189,11 @@ function renderDash(){
       <div class="h-top"><span class="h-num">${dd === 0 ? "Today" : dd}</span><span class="h-lbl">${dd === 0 ? "you fly" : (dd === 1 ? "day" : "days") + "<br>to take-off"}</span>
         <span class="h-pct">${esc(apCode(nx.from))} → ${esc(apCode(nx.to))}<small>${esc(fmtDate(nx.date))}${B && B.city ? " · " + esc(B.city) : ""}</small></span></div>${chips}</div>`;
   } else if(mode === "year"){
-    const fy = st.past.filter(f => f.date.startsWith(yr)), kmY = fy.reduce((a, f) => a + (f.distanceKm || 0), 0);
-    const cy = new Set(S.trips.filter(t => (t.start || "").startsWith(yr)).map(t => t.country)).size;
+    const r = yearReview(S, yr, today);
     hero = `<div class="hero" ${act("year", {yr}, ' aria-label="Open the year"')}>
       <svg class="ic mark" aria-hidden="true"><use href="#i-plane"/></svg>
-      <div class="h-top"><span class="h-num">${fy.length}</span><span class="h-lbl">flights<br>in ${yr}</span>
-        <span class="h-pct">${fmt(kmY)} km<small>${plural(cy, "country")} this year</small></span></div>${chips}</div>`.replace("countrys", "countries");
+      <div class="h-top"><span class="h-num">${r.flights}</span><span class="h-lbl">${r.flights === 1 ? "flight" : "flights"}<br>in ${yr}</span>
+        <span class="h-pct">${fmt(r.km)} km<small>${r.countries === 1 ? "1 country" : r.countries + " countries"}</small></span></div>${chips}</div>`;
   } else {
     hero = `<div class="hero" ${act("tab", {v:"map"}, ' aria-label="Open the map"')}>
       <svg class="ic mark" aria-hidden="true"><use href="#i-plane"/></svg>
@@ -2523,12 +2536,11 @@ function openYearSheet(y){
   const today = todayISO();
   const fls = S.flights.filter(f => f.date.startsWith(y)).sort((a, b) => a.date.localeCompare(b.date));
   const past = fls.filter(f => f.date <= today);                  // the same count as the bar that opened it
-  const km = past.reduce((t, f) => t + (f.distanceKm || 0), 0);
-  const places = new Set();
-  past.forEach(f => [f.from, f.to].forEach(a => { const x = AP(apId(a)); if(x) places.add(x.country); }));
+  const r = yearReview(S, y, today);
   const trips = tripSort(S.trips).filter(t => (t.start || "").startsWith(y));
   openSheet(`<h3>${esc(y)} <span class="badge">${plural(past.length, "flight")}${fls.length > past.length ? " · " + (fls.length - past.length) + " upcoming" : ""}</span></h3>
-    ${kpi3([["Distance", fmt(km) + " km", "amber"], ["Countries", places.size, "green"], ["Trips", trips.length, "violet"]])}
+    ${kpi3([["Distance", fmt(r.km) + " km", "amber"], ["Countries", r.countries, "green"], ["Trips", trips.length, "violet"]])}
+    ${past.length ? `<div class="actions"><button class="btn ghost" data-act="share" data-yr="${esc(y)}">${ic("ul")}Share ${esc(y)}</button></div>` : ""}
     ${fls.map(f => flightRow(f, today)).join("")}
     ${trips.length ? `<div class="subgrp">Trips in ${esc(y)}</div>` + trips.map(tripRow).join("") : ""}${closeBtn}`);
 }
@@ -2853,13 +2865,15 @@ $("#fileImport").onchange = e => {
 };
 // "15 countries · 96,179 km" as an image, in the brand gradient. Drawn on a canvas
 // here on the device; it goes to the share sheet, or is saved where there is none.
-async function shareCard(){
+// With a year, the same card tells that year instead.
+async function shareCard(year){
   const today = todayISO(), c = counts(S, today), st = stats(S, today);
   const W = 1200, H = 630, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
   const x = cv.getContext("2d"), F = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif';
   const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, "#0284c7"); g.addColorStop(.7, "#4f46e5"); g.addColorStop(1, "#6d3fe0");
   x.fillStyle = g; x.fillRect(0, 0, W, H);
   x.fillStyle = "#fff"; x.textBaseline = "alphabetic";
+  if(year) drawYear(x, F, W, year, yearReview(S, year, today)); else {
   x.font = "800 210px " + F; const n = String(c.countries); x.fillText(n, 76, 300);
   const nw = x.measureText(n).width;
   x.font = "600 46px " + F; x.globalAlpha = .92; x.fillText("countries", 76 + nw + 28, 236); x.fillText("visited", 76 + nw + 28, 292);
@@ -2868,6 +2882,7 @@ async function shareCard(){
   x.textAlign = "left"; x.globalAlpha = 1; x.font = "650 42px " + F;
   x.fillText(`${plural(c.trips, "trip")}  ·  ${plural(c.flown, "flight")}  ·  ${fmt(st.km)} km`, 76, 420);
   x.font = "500 36px " + F; x.globalAlpha = .9; x.fillText(`${(st.km / 40075).toFixed(1)}× around Earth`, 76, 474);
+  }
   x.globalAlpha = 1; x.font = "800 34px " + F;
   try{ x.letterSpacing = "6px"; }catch(e){}
   x.fillText("VOLANTIA", 76, 566);
@@ -2876,7 +2891,7 @@ async function shareCard(){
        for(let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
        blob = new Blob([u8], {type:"image/png"}); }catch(e){}
   if(!blob){ toast("Couldn't make the image on this device.", {error:true}); return; }
-  const name = `volantia-${today}.png`;
+  const name = `volantia-${year || today}.png`;
   try{
     const file = new File([blob], name, {type:"image/png"});
     // The share sheet on a phone; on a computer a saved file is the useful thing.
@@ -2886,6 +2901,19 @@ async function shareCard(){
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   toast("Image saved.");
+}
+function drawYear(x, F, W, year, r){
+  x.font = "600 46px " + F; x.globalAlpha = .92; x.fillText(`My ${year} in the air`, 76, 112);
+  x.globalAlpha = 1; x.font = "800 210px " + F; const n = String(r.flights); x.fillText(n, 76, 330);
+  const nw = x.measureText(n).width;
+  x.font = "600 46px " + F; x.globalAlpha = .92; x.fillText(r.flights === 1 ? "flight" : "flights", 76 + nw + 28, 322);
+  x.textAlign = "right"; x.font = "750 84px " + F; x.globalAlpha = 1; x.fillText(fmt(r.km) + " km", W - 76, 274);
+  x.font = "500 34px " + F; x.globalAlpha = .85; x.fillText(`${(r.km / 40075).toFixed(1)}× around Earth`, W - 76, 322);
+  x.textAlign = "left"; x.globalAlpha = 1; x.font = "650 42px " + F;
+  x.fillText(`${r.countries === 1 ? "1 country" : r.countries + " countries"}${r.trips ? "  ·  " + plural(r.trips, "trip") : ""}`, 76, 430);
+  x.font = "500 36px " + F; x.globalAlpha = .9;
+  if(r.longest) x.fillText(`Longest flight: ${apCode(r.longest.from)} → ${apCode(r.longest.to)}, ${fmt(r.longest.distanceKm)} km`, 76, 484);
+  x.globalAlpha = 1;
 }
 function exportBackup(){
   const blob = new Blob([JSON.stringify({...syncedState(S), exported:new Date().toISOString()}, null, 1)], {type:"application/json"});
@@ -2935,7 +2963,7 @@ document.addEventListener("click", e => {
     case "editTrip": openTripForm(d.k); break;
     case "pair": openPairs.has(d.k) ? openPairs.delete(d.k) : openPairs.add(d.k); renderFlights(); break;
     case "fview": flightsView = d.fv === "stats" ? "stats" : "log"; try{ localStorage.setItem("volantia_fview", flightsView); }catch(e){} renderFlights(); break;
-    case "share": shareCard(); break;
+    case "share": shareCard(d.yr); break;
     case "year": openYearSheet(d.yr); break;
     case "continent": openContinentSheet(d.ct); break;
     case "fold": expanded.has(d.fold) ? expanded.delete(d.fold) : expanded.add(d.fold); renderFlights(); break;
